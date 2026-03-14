@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Netflix Auto Skip Toggle
 // @namespace    https://tampermonkey.net/
-// @version      0.1.2
+// @version      0.1.3
 // @description  Automatically clicks Netflix skip intro and next episode buttons with a Tampermonkey ON/OFF toggle.
 // @author       Codex
 // @homepageURL  https://github.com/soodal2u/netflix-auto-skip-userscript
@@ -25,6 +25,8 @@
   const STORAGE_KEY = "netflix-auto-skip-enabled";
   const CLICK_COOLDOWN_MS = 3000;
   const POLL_INTERVAL_MS = 400;
+  const NEXT_EPISODE_WAKE_WINDOW_SECONDS = 45;
+  const CONTROL_WAKE_COOLDOWN_MS = 1500;
   const WATCH_PATH_PREFIX = "/watch";
   const TARGETS = [
     {
@@ -42,6 +44,7 @@
   let scheduled = false;
   let observer = null;
   let pollTimer = null;
+  let lastControlWakeAt = 0;
   let enabled = Boolean(GM_getValue(STORAGE_KEY, true));
 
   function getEnabled() {
@@ -128,6 +131,69 @@
     return rect.width > 0 && rect.height > 0;
   }
 
+  function getActiveVideo() {
+    const video = document.querySelector("video");
+    return video instanceof HTMLVideoElement ? video : null;
+  }
+
+  function isNearVideoEnd() {
+    const video = getActiveVideo();
+    if (!video || !Number.isFinite(video.duration) || video.duration <= 0) {
+      return false;
+    }
+
+    return video.duration - video.currentTime <= NEXT_EPISODE_WAKE_WINDOW_SECONDS;
+  }
+
+  function wakePlayerControls() {
+    if (Date.now() - lastControlWakeAt < CONTROL_WAKE_COOLDOWN_MS) {
+      return;
+    }
+
+    const target =
+      document.querySelector(".watch-video") ||
+      document.querySelector(".watch-video--player-view") ||
+      getActiveVideo() ||
+      document.body;
+
+    if (!(target instanceof HTMLElement)) {
+      return;
+    }
+
+    lastControlWakeAt = Date.now();
+
+    const rect = target.getBoundingClientRect();
+    const clientX = Math.max(rect.left + 24, rect.right - 32);
+    const clientY = Math.max(rect.top + 24, rect.bottom - 32);
+    const pointerEventInit = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      clientX,
+      clientY,
+      pointerId: 1,
+      pointerType: "mouse",
+      isPrimary: true,
+      view: window,
+    };
+    const mouseEventInit = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      clientX,
+      clientY,
+      view: window,
+    };
+
+    if (typeof PointerEvent === "function") {
+      target.dispatchEvent(new PointerEvent("pointermove", pointerEventInit));
+      target.dispatchEvent(new PointerEvent("pointerover", pointerEventInit));
+    }
+
+    target.dispatchEvent(new MouseEvent("mousemove", mouseEventInit));
+    target.dispatchEvent(new MouseEvent("mouseover", mouseEventInit));
+  }
+
   function getSignature(element, actionType) {
     const key = [
       actionType,
@@ -177,7 +243,15 @@
       return;
     }
 
-    for (const action of findActions()) {
+    const actions = findActions();
+    const hasNextEpisodeAction = actions.some((action) => action.type === "next-episode");
+
+    if (!hasNextEpisodeAction && isNearVideoEnd()) {
+      wakePlayerControls();
+      window.setTimeout(scheduleScan, 120);
+    }
+
+    for (const action of actions) {
       clickElement(action.element, action.type);
     }
   }
