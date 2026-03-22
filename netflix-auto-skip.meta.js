@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Netflix Auto Skip Toggle
 // @namespace    https://tampermonkey.net/
-// @version      0.1.3
+// @version      0.1.4
 // @description  Automatically clicks Netflix skip intro and next episode buttons with a Tampermonkey ON/OFF toggle.
 // @author       Codex
 // @homepageURL  https://github.com/soodal2u/netflix-auto-skip-userscript

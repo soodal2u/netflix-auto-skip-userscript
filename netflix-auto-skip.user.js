@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Netflix Auto Skip Toggle
 // @namespace    https://tampermonkey.net/
-// @version      0.1.3
+// @version      0.1.4
 // @description  Automatically clicks Netflix skip intro and next episode buttons with a Tampermonkey ON/OFF toggle.
 // @author       Codex
 // @homepageURL  https://github.com/soodal2u/netflix-auto-skip-userscript
@@ -35,7 +35,8 @@
     },
     {
       type: "next-episode",
-      selector: 'button[data-uia="next-episode-seamless-button"]',
+      selector:
+        '[data-uia="next-episode-seamless-button-draining"], [data-uia="next-episode-seamless-button"]',
     },
   ];
 
@@ -131,6 +132,20 @@
     return rect.width > 0 && rect.height > 0;
   }
 
+  function reactFiber(element) {
+    if (!element || typeof element !== "object") {
+      return null;
+    }
+
+    for (const [key, value] of Object.entries(element)) {
+      if (key.startsWith("__reactFiber$")) {
+        return value;
+      }
+    }
+
+    return null;
+  }
+
   function getActiveVideo() {
     const video = document.querySelector("video");
     return video instanceof HTMLVideoElement ? video : null;
@@ -216,16 +231,32 @@
       return false;
     }
 
-    recentClicks.set(signature, Date.now());
-    clickable.click();
-    console.info(`[Netflix Auto Skip] clicked ${actionType}`, clickable);
-    return true;
+    try {
+      if (actionType === "next-episode") {
+        const onClick = reactFiber(clickable)?.memoizedProps?.onClick;
+        if (typeof onClick === "function") {
+          onClick();
+        } else {
+          clickable.click();
+        }
+      } else {
+        clickable.click();
+      }
+
+      recentClicks.set(signature, Date.now());
+      console.info(`[Netflix Auto Skip] clicked ${actionType}`, clickable);
+      return true;
+    } catch (error) {
+      console.warn(`[Netflix Auto Skip] failed to click ${actionType}`, error);
+      return false;
+    }
   }
 
   function findActions() {
     return TARGETS.map((target) => {
       const element = document.querySelector(target.selector);
-      if (!element || !isVisible(element)) {
+      const shouldRequireVisible = target.type !== "next-episode";
+      if (!element || (shouldRequireVisible && !isVisible(element))) {
         return null;
       }
 
